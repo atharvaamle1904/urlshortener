@@ -1,0 +1,72 @@
+package com.example.urlshortener.url;
+
+import com.example.urlshortener.common.ShortCodeGenerator;
+import com.example.urlshortener.url.dto.UrlResponse;
+import java.net.URI;
+import java.net.URISyntaxException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class UrlService {
+
+    private static final int MAX_ATTEMPTS = 5;
+
+    private final UrlMappingRepository repository;
+    private final ShortCodeGenerator generator;
+    private final String baseUrl;
+
+    public UrlService(UrlMappingRepository repository,
+                      ShortCodeGenerator generator,
+                      @Value("${app.base-url}") String baseUrl) {
+        this.repository = repository;
+        this.generator = generator;
+        this.baseUrl = baseUrl;
+    }
+
+    public UrlResponse create(String rawUrl) {
+        String longUrl = rawUrl.trim();
+        validate(longUrl);
+
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            String code = generator.generate();
+            if (repository.insertIfAbsent(code, longUrl) == 1) {
+                return new UrlResponse(code, baseUrl + "/" + code, longUrl);
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Could not generate a unique code, please retry");
+    }
+
+    public String resolve(String code) {
+        UrlMapping mapping = repository.findByShortCode(code)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Short link not found"));
+        if (!mapping.isAvailable()) {
+            throw new ResponseStatusException(HttpStatus.GONE, "Short link is no longer available");
+        }
+        return mapping.getLongUrl();
+    }
+
+    private void validate(String longUrl) {
+        try {
+            URI uri = new URI(longUrl);
+            String scheme = uri.getScheme();
+            boolean web = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+            if (!web || uri.getHost() == null) {
+                throw badRequest("Only valid http and https URLs are allowed");
+            }
+            if (uri.getHost().equalsIgnoreCase(URI.create(baseUrl).getHost())) {
+                throw badRequest("Links to this shortener are not allowed");
+            }
+        } catch (URISyntaxException e) {
+            throw badRequest("Malformed URL");
+        }
+    }
+
+    private ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+}
