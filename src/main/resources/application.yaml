@@ -10,20 +10,23 @@ spring:
       enabled: true
   data:
     redis:
-      timeout: 500ms
-      connect-timeout: 500ms
+      timeout: ${REDIS_TIMEOUT:500ms}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:500ms}
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: ${MANAGEMENT_EXPOSE:health}
   endpoint:
     health:
-      show-details: always
+      show-details: never
+      probes:
+        enabled: true
 
 app:
-  base-url: http://localhost:8080
+  base-url: ${BASE_URL:http://localhost:8080}
+  client-ip-header: ${CLIENT_IP_HEADER:}

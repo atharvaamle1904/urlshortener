@@ -7,6 +7,8 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.Set;
+import java.util.regex.Pattern;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,8 @@ public class UrlService {
     private static final int MAX_ATTEMPTS = 5;
     private static final Set<String> RESERVED =
             Set.of("api", "actuator", "admin", "health", "assets");
+    private static final Pattern LOOPBACK = Pattern.compile(
+            "localhost|127(\\.\\d{1,3}){3}|0\\.0\\.0\\.0|\\[::1\\]", Pattern.CASE_INSENSITIVE);
 
     private final UrlMappingRepository repository;
     private final UrlInsertDao insertDao;
@@ -105,10 +109,21 @@ public class UrlService {
             URI uri = new URI(longUrl);
             String scheme = uri.getScheme();
             boolean web = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
-            if (!web || uri.getHost() == null) {
+            String host = uri.getHost();
+
+            // 1. Must be a proper web address
+            if (!web || host == null) {
                 throw badRequest("Only valid http and https URLs are allowed");
             }
-            if (uri.getHost().equalsIgnoreCase(URI.create(baseUrl).getHost())) {
+
+            // 2. Must not point to the local machine
+            if (LOOPBACK.matcher(host).matches()) {
+                throw badRequest("Links to local addresses are not allowed");
+            }
+
+            // 3. Must not point back to this shortener
+            String ownHost = URI.create(baseUrl).getHost();
+            if (host.equalsIgnoreCase(ownHost)) {
                 throw badRequest("Links to this shortener are not allowed");
             }
         } catch (URISyntaxException e) {
