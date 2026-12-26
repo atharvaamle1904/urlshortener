@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shorten a link</title>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+    <style>
+        :root{color-scheme:light dark;--bg:#e9f0f7;--card:#fff;--ink:#102a47;--soft:#526a85;--line:#c3d2e2;--hero:#14365d;--sun:#ffd23f;--bad:#b3261e}
+        @media(prefers-color-scheme:dark){:root{--bg:#0d1b2b;--card:#15283d;--ink:#e8f0f9;--soft:#9db2c9;--line:#2d4560;--hero:#1b426e;--bad:#ff8f87}}
+        *{box-sizing:border-box}
+        body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Bricolage Grotesque",system-ui,sans-serif}
+        header{background:var(--hero);color:#fff;padding:48px 20px 112px}
+        .wrap{max-width:720px;margin:0 auto}
+        h1{font-size:clamp(2.3rem,8vw,4.2rem);line-height:1;margin:0 0 12px;font-weight:800;letter-spacing:-.02em}
+        header p{margin:0;max-width:46ch;color:#cfe0f3}
+        main{padding:0 20px 48px}
+        section{background:var(--card);border-radius:14px;padding:24px;margin-bottom:20px}
+        #make{margin-top:-72px;border-top:6px solid var(--sun)}
+        h2{margin:0 0 6px;font-size:1.35rem}
+        label{display:block;font-weight:600;margin:14px 0 5px}
+        input{width:100%;padding:12px;font:inherit;color:inherit;background:transparent;border:1.5px solid var(--line);border-radius:8px}
+        .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 14px}
+        button{font:inherit;font-weight:600;padding:11px 18px;border-radius:8px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;margin:14px 8px 0 0}
+        button.main{background:var(--sun);border-color:var(--sun);color:#102a47}
+        button:disabled{opacity:.5;cursor:wait}
+        :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+        .hint{color:var(--soft);font-size:.9rem;margin:6px 0 0}
+        .msg{margin:14px 0 0;font-weight:600}.msg.bad{color:var(--bad)}
+        #result{margin-top:20px;border-top:1.5px dashed var(--line);padding-top:16px;overflow-wrap:anywhere}
+        #long{color:var(--soft);text-decoration:line-through;font-size:.9rem}
+        #short{display:block;font-size:clamp(1.3rem,5vw,2rem);font-weight:800;color:inherit;margin:6px 0}
+        .bar{display:grid;grid-template-columns:100px 1fr 40px;gap:10px;align-items:center;font-size:.9rem;margin-top:6px}
+        .bar i{display:block;height:14px;background:var(--sun);border-radius:3px}
+        ul{padding-left:18px;overflow-wrap:anywhere}
+    </style>
+</head>
+<body>
+<header><div class="wrap">
+    <h1>Long link in.<br>Short link out.</h1>
+    <p>Make a long web address short and easy to share.</p>
+    <ol><li>Paste your long link below.</li><li>Press <b>Shorten link</b>.</li><li>Press <b>Copy link</b> and share it.</li></ol>
+</div></header>
+<main><div class="wrap">
+
+    <section id="make">
+        <form id="form">
+            <label for="url">Long link</label>
+            <input id="url" type="url" required maxlength="2048" placeholder="https://example.com/a/very/long/address">
+            <div class="two">
+                <div><label for="alias">Custom ending (optional)</label><input id="alias" pattern="[A-Za-z0-9_\-]{3,32}" title="3 to 32 letters, numbers, hyphens or underscores" placeholder="my-resume"></div>
+                <div><label for="exp">Expires (optional)</label><input id="exp" type="datetime-local"></div>
+            </div>
+            <label><input type="checkbox" id="track" style="width:auto;margin-right:8px">Let me count clicks and delete this link later</label>
+            <p class="hint">We’ll make a secret key for you. It works like a password for your links.</p>
+            <button class="main" id="go">Shorten link</button>
+        </form>
+        <p class="msg" id="m1" role="status"></p>
+        <div id="result" hidden>
+            <div id="long"></div>
+            <a id="short" target="_blank" rel="noopener"></a>
+            <div class="hint" id="saved"></div>
+            <button id="copy">Copy link</button>
+        </div>
+    </section>
+
+    <section>
+        <h2>Your secret key</h2>
+        <p class="hint">Already have a key? Paste it here. New here? Tick the box above and one is made for you. Save it somewhere safe.</p>
+        <label for="key">API key</label>
+        <input id="key" type="password" autocomplete="off" placeholder="us_…">
+        <button id="newkey">Make a new key</button>
+        <button id="show">Show key</button>
+        <p class="msg" id="m2" role="status"></p>
+    </section>
+
+    <section>
+        <h2>See clicks or delete a link</h2>
+        <p class="hint">Enter your short link, with its key in the box above.</p>
+        <label for="code">Short link or its ending</label>
+        <input id="code" placeholder="my-resume">
+        <button id="stats">View clicks</button>
+        <button id="del">Delete link</button>
+        <p class="msg" id="m3" role="status"></p>
+        <div id="out"></div>
+    </section>
+</div></main>
+
+<script>
+    const $ = id => document.getElementById(id);
+    const say = (id, text, bad) => { $(id).textContent = text; $(id).className = 'msg' + (bad ? ' bad' : ''); };
+    const el = (tag, text, parent) => { const e = document.createElement(tag); e.textContent = text; parent.append(e); return e; };
+
+    try { $('key').value = sessionStorage.getItem('key') || ''; } catch {}
+    const remember = () => { try { sessionStorage.setItem('key', $('key').value.trim()); } catch {} };
+    $('key').oninput = remember;
+
+    async function api(path, msg, button, options = {}) {
+        const headers = { 'Content-Type': 'application/json' };
+        const key = $('key').value.trim();
+        if (key && !options.anon && path !== '/api/v1/keys') headers['X-API-Key'] = key;
+        button.disabled = true;
+        say(msg, 'Working…');
+        const slow = setTimeout(() => say(msg, 'Waking the server. This can take a minute.'), 4000);
+        try {
+            const res = await fetch(path, { ...options, headers });
+            const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+            if (res.ok) { say(msg, ''); return data; }
+            const text = {
+                400: data.detail === 'Invalid request content.' ? 'Check the link, the ending and that the expiry is in the future.' : data.detail,
+                401: 'Enter a valid API key.',
+                404: 'No link with that ending belongs to this key.',
+                409: 'That ending is taken. Try another.',
+                429: 'Too many requests. Wait a while and try again.'
+            }[res.status];
+            say(msg, text || 'The server couldn’t do that. Try again shortly.', true);
+        } catch {
+            say(msg, 'Couldn’t reach the server. Check your connection.', true);
+        } finally {
+            clearTimeout(slow);
+            button.disabled = false;
+        }
+    }
+
+    $('form').onsubmit = async e => {
+        e.preventDefault();
+        $('result').hidden = true;
+        const body = { longUrl: $('url').value.trim() };
+        if ($('alias').value) body.customAlias = $('alias').value;
+        if ($('exp').value) body.expiresAt = new Date($('exp').value).toISOString();
+        const owned = $('track').checked;
+        if (owned && !$('key').value.trim() && !(await makeKey('m1', $('go')))) return;
+        const d = await api('/api/v1/urls', 'm1', $('go'), { method: 'POST', body: JSON.stringify(body), anon: !owned });
+        if (!d) return;
+        $('long').textContent = d.longUrl;
+        $('short').textContent = $('short').href = d.shortUrl;
+        $('saved').textContent = `${d.longUrl.length} characters became ${d.shortUrl.length}. ` + (owned ? 'You can check its clicks below. Save your secret key.' : 'Ready to share.');
+        $('code').value = d.shortCode;
+        $('copy').textContent = 'Copy link';
+        $('result').hidden = false;
+    };
+
+    $('copy').onclick = async () => {
+        try { await navigator.clipboard.writeText($('short').href); $('copy').textContent = 'Copied'; }
+        catch { say('m1', 'Copy didn’t work. Select the link and copy it.', true); }
+    };
+
+    $('newkey').onclick = async () => {
+        if ($('key').value && !confirm('Replace the key in the box? Copy it first if you need it.')) return;
+        await makeKey('m2', $('newkey'));
+    };
+
+    async function makeKey(msg, button) {
+        const d = await api('/api/v1/keys', msg, button, { method: 'POST', body: JSON.stringify({ name: 'web' }) });
+        if (!d) return false;
+        $('key').value = d.apiKey;
+        $('key').type = 'text';
+        $('show').textContent = 'Hide key';
+        remember();
+        say('m2', 'This is your secret key. Copy it and keep it safe, because it can’t be recovered.');
+        return true;
+    }
+
+    $('show').onclick = () => {
+        const hidden = $('key').type === 'password';
+        $('key').type = hidden ? 'text' : 'password';
+        $('show').textContent = hidden ? 'Hide key' : 'Show key';
+    };
+
+    const code = () => encodeURIComponent($('code').value.trim().replace(/\/+$/, '').split('/').pop());
+
+    $('stats').onclick = async () => {
+        const out = $('out');
+        out.replaceChildren();
+        if (!code()) return say('m3', 'Enter a short link first.', true);
+        const d = await api(`/api/v1/urls/${code()}/stats`, 'm3', $('stats'));
+        if (!d) return;
+        el('h2', `${d.totalClicks} ${d.totalClicks === 1 ? 'click' : 'clicks'}`, out);
+        if (!d.totalClicks) return el('p', 'Share the link, then check back.', out);
+        el('p', 'Last click: ' + new Date(d.lastClickedAt).toLocaleString(), out);
+        const max = Math.max(1, ...d.daily.map(x => x.clicks));
+        d.daily.forEach(x => {
+            const row = el('div', '', out);
+            row.className = 'bar';
+            el('span', x.day, row);
+            el('i', '', el('span', '', row)).style.width = (x.clicks / max * 100) + '%';
+            el('span', x.clicks, row);
+        });
+        el('p', 'Where clicks came from', out);
+        const list = el('ul', '', out);
+        d.topReferrers.forEach(r => el('li', `${r.referrer}: ${r.clicks}`, list));
+    };
+
+    $('del').onclick = async () => {
+        if (!code()) return say('m3', 'Enter a short link first.', true);
+        if (!confirm('Delete this link? It stops working and can’t be restored.')) return;
+        $('out').replaceChildren();
+        if (await api(`/api/v1/urls/${code()}`, 'm3', $('del'), { method: 'DELETE' })) say('m3', 'Link deleted.');
+    };
+</script>
+</body>
+</html>
