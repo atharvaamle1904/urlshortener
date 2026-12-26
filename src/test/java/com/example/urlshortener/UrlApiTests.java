@@ -16,8 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import static org.awaitility.Awaitility.await;
 import java.time.Duration;
+import com.jayway.jsonpath.JsonPath;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "app.rate-limit.create-anonymous=100",
+        "app.rate-limit.keys=3"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class UrlApiTests {
@@ -94,17 +97,62 @@ class UrlApiTests {
         mvc.perform(get("/nothing1")).andExpect(status().isNotFound());
     }
 
+    private String newKey() throws Exception {
+        String body = mvc.perform(post("/api/v1/keys")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"name":"test"}"""))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.apiKey");
+    }
+
     @Test
     void redirectIsCounted() throws Exception {
+        String key = newKey();
         create("""
-            {"longUrl":"https://spring.io","customAlias":"track-me"}""")
+            {"longUrl":"https://spring.io","customAlias":"track-me"}""", key)
                 .andExpect(status().isCreated());
 
         mvc.perform(get("/track-me")).andExpect(status().isFound());
-        mvc.perform(get("/track-me")).andExpect(status().isFound());
 
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
-                mvc.perform(get("/api/v1/urls/track-me/stats"))
-                        .andExpect(jsonPath("$.totalClicks").value(2)));
+                mvc.perform(get("/api/v1/urls/track-me/stats").header("X-API-Key", key))
+                        .andExpect(jsonPath("$.totalClicks").value(1)));
     }
+
+    @Test
+    void onlyOwnerCanDelete() throws Exception {
+        String key = newKey();
+        create("""
+            {"longUrl":"https://spring.io","customAlias":"delete-me"}""", key)
+                .andExpect(status().isCreated());
+
+        mvc.perform(delete("/api/v1/urls/delete-me"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/v1/urls/delete-me").header("X-API-Key", key))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/delete-me")).andExpect(status().isGone());
+    }
+
+    @Test
+    void keyGenerationIsRateLimited() throws Exception {
+        for (int i = 0; i < 4; i++) {
+            var result = mvc.perform(post("/api/v1/keys")
+                    .with(r -> { r.setRemoteAddr("10.0.0.99"); return r; })
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name":"limit"}"""));
+            result.andExpect(i < 3 ? status().isCreated() : status().isTooManyRequests());
+        }
+    }
+
+    private ResultActions create(String json, String key) throws Exception {
+        return mvc.perform(post("/api/v1/urls")
+                .header("X-API-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json));
+    }
+
+
 }

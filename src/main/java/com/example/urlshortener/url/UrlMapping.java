@@ -27,6 +27,9 @@ public class UrlMapping {
     @Column(name = "is_active", nullable = false)
     private boolean active;
 
+    @Column(name = "owner_id")
+    private Long ownerId;
+
     protected UrlMapping() {
     }
 

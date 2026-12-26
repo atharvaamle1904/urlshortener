@@ -3,40 +3,41 @@ package com.example.urlshortener.url;
 import com.example.urlshortener.common.ShortCodeGenerator;
 import com.example.urlshortener.url.dto.CreateUrlRequest;
 import com.example.urlshortener.url.dto.UrlResponse;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.time.Instant;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.time.Instant;
-import java.util.Set;
-
 @Service
 public class UrlService {
 
     private static final int MAX_ATTEMPTS = 5;
-
-    private final UrlMappingRepository repository;
-    private final UrlInsertDao insertDao;
-    private final ShortCodeGenerator generator;
-    private final String baseUrl;
-    private final UrlCache cache;
     private static final Set<String> RESERVED =
             Set.of("api", "actuator", "admin", "health", "assets");
 
-    public UrlService(UrlMappingRepository repository, UrlInsertDao insertDao,
+    private final UrlMappingRepository repository;
+    private final UrlInsertDao insertDao;
+    private final UrlCache cache;
+    private final ShortCodeGenerator generator;
+    private final String baseUrl;
+
+    public UrlService(UrlMappingRepository repository,
+                      UrlInsertDao insertDao,
+                      UrlCache cache,
                       ShortCodeGenerator generator,
-                      @Value("${app.base-url}") String baseUrl, UrlCache cache) {
+                      @Value("${app.base-url}") String baseUrl) {
         this.repository = repository;
         this.insertDao = insertDao;
+        this.cache = cache;
         this.generator = generator;
         this.baseUrl = baseUrl;
-        this.cache = cache;
     }
 
-    public UrlResponse create(CreateUrlRequest request) {
+    public UrlResponse create(CreateUrlRequest request, Long ownerId) {
         String longUrl = request.longUrl().trim();
         validate(longUrl);
         Instant expiresAt = request.expiresAt();
@@ -46,7 +47,7 @@ public class UrlService {
             if (RESERVED.contains(alias.toLowerCase())) {
                 throw badRequest("This alias is reserved");
             }
-            if (!insertDao.insertIfAbsent(alias, longUrl, expiresAt)) {
+            if (!insertDao.insertIfAbsent(alias, longUrl, expiresAt, ownerId)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Alias already taken");
             }
             return response(alias, longUrl, expiresAt);
@@ -54,17 +55,12 @@ public class UrlService {
 
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             String code = generator.generate();
-            if (insertDao.insertIfAbsent(code, longUrl, expiresAt)) {
+            if (insertDao.insertIfAbsent(code, longUrl, expiresAt, ownerId)) {
                 return response(code, longUrl, expiresAt);
             }
         }
         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                 "Could not generate a unique code, please retry");
-    }
-
-    private UrlResponse response(String code, String longUrl, Instant expiresAt) {
-        cache.evict(code); // clears an earlier "not found" entry for this alias
-        return new UrlResponse(code, baseUrl + "/" + code, longUrl, expiresAt);
     }
 
     public String resolve(String code) {
@@ -92,12 +88,16 @@ public class UrlService {
         return mapping.getLongUrl();
     }
 
-    private ResponseStatusException notFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Short link not found");
+    public void delete(String code, long ownerId) {
+        if (repository.deactivate(code, ownerId) == 0) {
+            throw notFound(); // same answer for missing and not yours
+        }
+        cache.markDeleted(code);
     }
 
-    private ResponseStatusException gone() {
-        return new ResponseStatusException(HttpStatus.GONE, "Short link is no longer available");
+    private UrlResponse response(String code, String longUrl, Instant expiresAt) {
+        cache.evict(code); // clears an earlier "not found" entry for this alias
+        return new UrlResponse(code, baseUrl + "/" + code, longUrl, expiresAt);
     }
 
     private void validate(String longUrl) {
@@ -118,5 +118,13 @@ public class UrlService {
 
     private ResponseStatusException badRequest(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    private ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Short link not found");
+    }
+
+    private ResponseStatusException gone() {
+        return new ResponseStatusException(HttpStatus.GONE, "Short link is no longer available");
     }
 }

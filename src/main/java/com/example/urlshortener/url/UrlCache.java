@@ -65,9 +65,18 @@ public class UrlCache {
             return;
         }
         try {
-            redis.opsForValue().set(PREFIX + code, value, ttl);
+            redis.opsForValue().setIfAbsent(PREFIX + code, value, ttl);
         } catch (DataAccessException e) {
             log.warn("Cache write failed: {}", e.getMessage());
         }
     }
+
+    public void markDeleted(String code) {
+        try {
+            redis.opsForValue().set(PREFIX + code, GONE, Duration.ofMinutes(5));
+        } catch (DataAccessException e) {
+            log.warn("Cache update failed: {}", e.getMessage());
+        }
+    }
+
 }
