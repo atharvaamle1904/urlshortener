@@ -8,6 +8,10 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  data:
+    redis:
+      timeout: 500ms
+      connect-timeout: 500ms
 
 server:
   port: 8080

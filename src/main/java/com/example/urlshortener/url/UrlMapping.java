@@ -5,6 +5,7 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "url_mapping")
+@SuppressWarnings("unused")
 public class UrlMapping {
 
     @Id
@@ -35,5 +36,9 @@ public class UrlMapping {
 
     public boolean isAvailable() {
         return active && (expiresAt == null || expiresAt.isAfter(Instant.now()));
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
     }
 }

@@ -12,6 +12,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -20,6 +22,29 @@ class UrlApiTests {
 
     @Autowired MockMvc mvc;
     @Autowired JdbcClient jdbc;
+    @Autowired StringRedisTemplate redis;
+
+    @Test
+    void redirectFillsCache() throws Exception {
+        create("""
+            {"longUrl":"https://spring.io","customAlias":"cache-me"}""")
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/cache-me")).andExpect(status().isFound());
+
+        assertEquals("https://spring.io", redis.opsForValue().get("url:cache-me"));
+    }
+
+    @Test
+    void newAliasClearsNotFoundEntry() throws Exception {
+        mvc.perform(get("/late-alias")).andExpect(status().isNotFound());
+
+        create("""
+            {"longUrl":"https://spring.io","customAlias":"late-alias"}""")
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/late-alias")).andExpect(status().isFound());
+    }
 
     private ResultActions create(String json) throws Exception {
         return mvc.perform(post("/api/v1/urls")

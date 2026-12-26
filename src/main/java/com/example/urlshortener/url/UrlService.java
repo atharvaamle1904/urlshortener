@@ -1,14 +1,15 @@
 package com.example.urlshortener.url;
 
 import com.example.urlshortener.common.ShortCodeGenerator;
+import com.example.urlshortener.url.dto.CreateUrlRequest;
 import com.example.urlshortener.url.dto.UrlResponse;
-import java.net.URI;
-import java.net.URISyntaxException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
-import com.example.urlshortener.url.dto.CreateUrlRequest;
+
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.Set;
 
@@ -21,16 +22,18 @@ public class UrlService {
     private final UrlInsertDao insertDao;
     private final ShortCodeGenerator generator;
     private final String baseUrl;
+    private final UrlCache cache;
     private static final Set<String> RESERVED =
             Set.of("api", "actuator", "admin", "health", "assets");
 
     public UrlService(UrlMappingRepository repository, UrlInsertDao insertDao,
                       ShortCodeGenerator generator,
-                      @Value("${app.base-url}") String baseUrl) {
+                      @Value("${app.base-url}") String baseUrl, UrlCache cache) {
         this.repository = repository;
         this.insertDao = insertDao;
         this.generator = generator;
         this.baseUrl = baseUrl;
+        this.cache = cache;
     }
 
     public UrlResponse create(CreateUrlRequest request) {
@@ -60,17 +63,41 @@ public class UrlService {
     }
 
     private UrlResponse response(String code, String longUrl, Instant expiresAt) {
+        cache.evict(code); // clears an earlier "not found" entry for this alias
         return new UrlResponse(code, baseUrl + "/" + code, longUrl, expiresAt);
     }
 
     public String resolve(String code) {
-        UrlMapping mapping = repository.findByShortCode(code)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Short link not found"));
-        if (!mapping.isAvailable()) {
-            throw new ResponseStatusException(HttpStatus.GONE, "Short link is no longer available");
+        String cached = cache.get(code);
+        if (UrlCache.NOT_FOUND.equals(cached)) {
+            throw notFound();
         }
+        if (UrlCache.GONE.equals(cached)) {
+            throw gone();
+        }
+        if (cached != null) {
+            return cached;
+        }
+
+        UrlMapping mapping = repository.findByShortCode(code).orElse(null);
+        if (mapping == null) {
+            cache.putNotFound(code);
+            throw notFound();
+        }
+        if (!mapping.isAvailable()) {
+            cache.putGone(code);
+            throw gone();
+        }
+        cache.putUrl(code, mapping.getLongUrl(), mapping.getExpiresAt());
         return mapping.getLongUrl();
+    }
+
+    private ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Short link not found");
+    }
+
+    private ResponseStatusException gone() {
+        return new ResponseStatusException(HttpStatus.GONE, "Short link is no longer available");
     }
 
     private void validate(String longUrl) {
