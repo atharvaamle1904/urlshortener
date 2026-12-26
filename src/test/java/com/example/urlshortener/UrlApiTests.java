@@ -14,6 +14,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import static org.awaitility.Awaitility.await;
+import java.time.Duration;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -90,5 +92,19 @@ class UrlApiTests {
     @Test
     void unknownCodeIsNotFound() throws Exception {
         mvc.perform(get("/nothing1")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void redirectIsCounted() throws Exception {
+        create("""
+            {"longUrl":"https://spring.io","customAlias":"track-me"}""")
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/track-me")).andExpect(status().isFound());
+        mvc.perform(get("/track-me")).andExpect(status().isFound());
+
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                mvc.perform(get("/api/v1/urls/track-me/stats"))
+                        .andExpect(jsonPath("$.totalClicks").value(2)));
     }
 }
