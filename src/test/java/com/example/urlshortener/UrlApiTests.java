@@ -1,0 +1,69 @@
+package com.example.urlshortener;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+class UrlApiTests {
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcClient jdbc;
+
+    private ResultActions create(String json) throws Exception {
+        return mvc.perform(post("/api/v1/urls")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json));
+    }
+
+    @Test
+    void aliasRedirectsAndCannotBeReused() throws Exception {
+        String body = """
+                {"longUrl":"https://spring.io","customAlias":"spring-home"}""";
+
+        create(body).andExpect(status().isCreated());
+        mvc.perform(get("/spring-home"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "https://spring.io"));
+        create(body).andExpect(status().isConflict());
+    }
+
+    @Test
+    void rejectsBadInput() throws Exception {
+        create("""
+                {"longUrl":"ftp://example.com"}""")
+                .andExpect(status().isBadRequest());
+        create("""
+                {"longUrl":"https://spring.io","customAlias":"admin"}""")
+                .andExpect(status().isBadRequest());
+        create("""
+                {"longUrl":"https://spring.io","expiresAt":"2020-01-01T00:00:00Z"}""")
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void expiredLinkIsGone() throws Exception {
+        jdbc.sql("""
+                INSERT INTO url_mapping (short_code, long_url, expires_at)
+                VALUES ('old-link', 'https://spring.io', now() - interval '1 day')
+                """).update();
+
+        mvc.perform(get("/old-link")).andExpect(status().isGone());
+    }
+
+    @Test
+    void unknownCodeIsNotFound() throws Exception {
+        mvc.perform(get("/nothing1")).andExpect(status().isNotFound());
+    }
+}

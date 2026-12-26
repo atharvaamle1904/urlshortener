@@ -8,6 +8,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import com.example.urlshortener.url.dto.CreateUrlRequest;
+import java.time.Instant;
+import java.util.Set;
 
 @Service
 public class UrlService {
@@ -15,29 +18,49 @@ public class UrlService {
     private static final int MAX_ATTEMPTS = 5;
 
     private final UrlMappingRepository repository;
+    private final UrlInsertDao insertDao;
     private final ShortCodeGenerator generator;
     private final String baseUrl;
+    private static final Set<String> RESERVED =
+            Set.of("api", "actuator", "admin", "health", "assets");
 
-    public UrlService(UrlMappingRepository repository,
+    public UrlService(UrlMappingRepository repository, UrlInsertDao insertDao,
                       ShortCodeGenerator generator,
                       @Value("${app.base-url}") String baseUrl) {
         this.repository = repository;
+        this.insertDao = insertDao;
         this.generator = generator;
         this.baseUrl = baseUrl;
     }
 
-    public UrlResponse create(String rawUrl) {
-        String longUrl = rawUrl.trim();
+    public UrlResponse create(CreateUrlRequest request) {
+        String longUrl = request.longUrl().trim();
         validate(longUrl);
+        Instant expiresAt = request.expiresAt();
+        String alias = request.customAlias();
+
+        if (alias != null) {
+            if (RESERVED.contains(alias.toLowerCase())) {
+                throw badRequest("This alias is reserved");
+            }
+            if (!insertDao.insertIfAbsent(alias, longUrl, expiresAt)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Alias already taken");
+            }
+            return response(alias, longUrl, expiresAt);
+        }
 
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             String code = generator.generate();
-            if (repository.insertIfAbsent(code, longUrl) == 1) {
-                return new UrlResponse(code, baseUrl + "/" + code, longUrl);
+            if (insertDao.insertIfAbsent(code, longUrl, expiresAt)) {
+                return response(code, longUrl, expiresAt);
             }
         }
         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                 "Could not generate a unique code, please retry");
+    }
+
+    private UrlResponse response(String code, String longUrl, Instant expiresAt) {
+        return new UrlResponse(code, baseUrl + "/" + code, longUrl, expiresAt);
     }
 
     public String resolve(String code) {

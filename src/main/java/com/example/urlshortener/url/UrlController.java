@@ -19,7 +19,7 @@ public class UrlController {
 
     @PostMapping("/api/v1/urls")
     public ResponseEntity<UrlResponse> create(@Valid @RequestBody CreateUrlRequest request) {
-        UrlResponse response = service.create(request.longUrl());
+        UrlResponse response = service.create(request);
         return ResponseEntity.created(URI.create(response.shortUrl())).body(response);
     }
 

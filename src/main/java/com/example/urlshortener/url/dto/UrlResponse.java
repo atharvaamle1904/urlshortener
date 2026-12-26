@@ -1,4 +1,7 @@
 package com.example.urlshortener.url.dto;
 
-public record UrlResponse(String shortCode, String shortUrl, String longUrl) {
+import java.time.Instant;
+
+public record UrlResponse(String shortCode, String shortUrl,
+                          String longUrl, Instant expiresAt) {
 }
